@@ -12,11 +12,18 @@
 5. 从歌中取出歌词（提取/转写）
 6. 音效生成（SFX，不建议走 YuE2）
 
-实现底座：**ComfyUI + FL-YuE2（YuE2-3B，本地 GPU）**。详见 `README.md` 与 `TECH_NOTES.md`。
+实现底座（2026-12-20 起）：**YuE2-Studio 6.0.0（yue-server.exe / yue2.cpp）+ 内置 ACE Music V1 Flash；MiniMax Music3 仅试验**。历史底座 ComfyUI + FL-YuE2 保留备用。**全部是本地 exe / 本地 HTTP API，不用 MCP**（DSH 会话无 yue2-studio MCP）。
+
+> 当前生成流程（一句话）：`make_bz.py` 生成别字版 → `audit_lyrics.py` 过审 → `yue_render.py` 直连 `http://127.0.0.1:8090/synth`（yue-server.exe，6.0 引擎）→ `audio_norm.ps1` 转 192k/48k → 入册 `albums/<卷>/歌曲/`（**只放 192kbps mp3**）。详见 `docs/Studio渲染规范.md` §零。
 
 ## 2. 本机关键环境路径
 
-- ComfyUI 便携版根目录：`H:\AI\ComfyUI_windows_portable\`
+- **集中配置**：`config/engines.json`（引擎路径/端口/模型/API、ffmpeg、python、lyrics/out/albums 目录）
+- **YuE2-Studio 6.0.0**：`H:\AI\YuE2-Studio-6.0.0-portable-windows-x64\`（引擎 `resources\yue2-cpp\yue-server.exe`，模型 `data\models\yue2-cpp\`；脚本用 8090，`scripts\ensure_yue.ps1` 自启；Studio 桌面端打开时其内置 API 在 127.0.0.1:8791、自带 yue-server 在 18087）
+- **ACE Music**（Studio 6.0 内置）：`data\native-music-runtimes\models\recipes\ace-music-native\`；独立版 `H:\AI\acemusic` 已删
+- **MiniMax Music3**：`data\models\minimaxmusic-cpp\`（9.16GB，仅试验）
+- **通用缓存**：`H:\AI\uv-cache`、`H:\AI\hf-cache`（C 盘 junction 保留）
+- ComfyUI 便携版根目录（历史/备用）：`H:\AI\ComfyUI_windows_portable\`
 - Python 解释器：`H:\AI\ComfyUI_windows_portable\python_embeded\python.exe`（3.13.11；内置 torch 2.13+cu130、transformers 5.x、tokenizers、tiktoken、demucs 4.1.0、julius、soundfile、torchaudio）
 - ComfyUI 服务：`http://127.0.0.1:8188`（API：`POST /prompt` 提交，`GET /history/{prompt_id}` 轮询结果；单 GPU 顺序排队；地址可在工程根 `config.json` 的 `comfyui_url` 修改）
 - YuE2 自定义节点：`ComfyUI\custom_nodes\ComfyUI-FL-YuE2\`（`yue2/nodes.py` 的 max_duration 上限已从 360 改为 720s）
@@ -44,7 +51,22 @@ SoundGenPrj/
 
 ## 4. 工具清单与用法
 
-### scripts/（均在脚本所在目录执行；内部用相对导入 lib_comfy）
+### scripts/ 当前主力（2026-12-20）
+
+| 脚本 | 作用 |
+|---|---|
+| `render_song.py` | **一首歌一键入口**：audit → 引擎自检/自启 → 渲染 A/B（yue2/ace/music3）→ 192k → 入册 → 更新专辑信息 → logs/render_log.jsonl；支持 --dry-run/--no-deliver/--seed/--version |
+| `verify_albums.py` | 专辑校验：只含 192k mp3、YuE2/ACE AB 覆盖、歌词四件套；--write 生成 docs/专辑校验报告.md |
+| `make_bz.py` | 正常版歌词 → 别字版（英文段标 + 同音易字 + 多音字按读音：月氏→月支/单于→蝉于/龟兹→丘兹/大宛→大渊/阏氏→焉支） |
+| `audit_lyrics.py` | 词稿审核（520-700 字/段标唯一/官方段标） |
+| `yue_render.py` | YuE2 渲染：直连 8090 `/synth` + `/job`，自动加 VOCAL_LOCK，调 `audio_norm.ps1` 转 192k |
+| `ensure_yue.ps1` | 探测 8090；不在则起 6.0 的 yue-server 并等就绪 |
+| `audio_norm.ps1` | mp3→192k/48k（已是 192k 跳过，不留 128k 备份）；flac→master32.wav + 192k mp3 |
+| `ace_render.py` | 旧独立版 ACE 的 CLI 封装（acemusic.exe 已删，历史保留）；现 ACE 走 Studio 6.0 API（8791 `/v1/music/jobs`） |
+| `comfy_moss.py` / `cover_text.py` | MOSS-Image 1K 出图 / 封面书法叠字 |
+
+### scripts/ 历史（ComfyUI 时代，备用）
+
 ```bash
 # 文生歌/文生曲
 python scripts/generate.py --style "..." --lyrics lyrics.txt --prefix audio/YuE2/demo --duration 480

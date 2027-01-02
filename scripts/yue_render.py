@@ -4,7 +4,14 @@
 产出: <prefix>.mp3 (48k stereo) + <prefix>.abc + <prefix>.json (元数据)
 """
 import argparse, json, time, re, os, urllib.request, urllib.parse
-HOST = "http://127.0.0.1:8090"  # YuE2-Studio 3.7 引擎
+# 端口/路径统一来自 config/engines.json（缺省 8090）
+_CFG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "engines.json")
+try:
+    _CFG = json.load(open(_CFG_PATH, encoding="utf-8"))
+    _PORT = int(_CFG["yue2"]["port"])
+except Exception:
+    _PORT = 8090
+HOST = "http://127.0.0.1:%s" % _PORT  # YuE2-Studio 6.0 引擎 (yue-server.exe 90bbf9a)
 
 # 人声锁定：禁止 any ad-libs / yeah-oh 助气 / 和声垫底，只唱歌词正文
 VOCAL_LOCK = (", solo lead vocal only singing the given lyrics, no ad-libs, no yeah, no oh, no uh, no hey, "
@@ -61,7 +68,7 @@ def run():
             if abc:
                 open(a.out_prefix + ".abc", "w", encoding="utf-8").write(abc)
                 print("abc:", a.out_prefix + ".abc", len(abc))
-    # 标准化：mp3 → 192kbps/48kHz（原 128k 备份），并留 32bit 母带（若服务端有 flac）
+    # 标准化：mp3 → 192kbps/48kHz（不保留 128k 备份；已是 192k 则跳过）
     try:
         import subprocess
         subprocess.run(["powershell","-NoProfile","-ExecutionPolicy","Bypass","-File",r"H:\\Works\\SoundGenPrj\\scripts\\audio_norm.ps1","-Path",outmp3], check=False)

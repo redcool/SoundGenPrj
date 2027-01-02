@@ -1,0 +1,38 @@
+{
+  "yue2": {
+    "label": "YuE2",
+    "studio_root": "H:\\AI\\YuE2-Studio-6.0.0-portable-windows-x64",
+    "server_exe": "resources\\yue2-cpp\\yue-server.exe",
+    "model": "data\\models\\yue2-cpp\\YuE2-3B-Q8_0.gguf",
+    "vae": "data\\models\\yue2-cpp\\YuE2-Vae-F32.gguf",
+    "port": 8090,
+    "version_suffix": "yue2",
+    "lyrics_suffix": "_v1_bz_lyrics.txt"
+  },
+  "ace": {
+    "label": "ACE",
+    "studio_root": "H:\\AI\\YuE2-Studio-6.0.0-portable-windows-x64",
+    "api": "http://127.0.0.1:8791",
+    "family": "ace_music",
+    "engine": "acemusic-cpp",
+    "model": "acemusic-flash-bf16",
+    "version_suffix": "ace",
+    "lyrics_suffix": "_v1_bz_lyrics.txt"
+  },
+  "music3": {
+    "label": "Music3",
+    "experimental": true,
+    "studio_root": "H:\\AI\\YuE2-Studio-6.0.0-portable-windows-x64",
+    "api": "http://127.0.0.1:8791",
+    "engine": "minimaxmusic-cpp",
+    "model": "balanced",
+    "version_suffix": "music3"
+  },
+  "ffmpeg": "H:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe",
+  "ffprobe": "H:\\Program Files\\ffmpeg\\bin\\ffprobe.exe",
+  "python": "H:\\AI\\ComfyUI_windows_portable\\python_embeded\\python.exe",
+  "lyrics_dir": "H:\\Works\\SoundGenPrj\\input\\lyrics\\history-rock",
+  "output_dir": "H:\\Works\\SoundGenPrj\\output\\history-rock",
+  "albums_dir": "H:\\Works\\SoundGenPrj\\albums",
+  "archive_dir": "H:\\Works\\SoundGenPrj\\archive"
+}

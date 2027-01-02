@@ -1,6 +1,8 @@
 # SoundGenPrj · 音频生成需求梳理与实现路线（v1.0）
 
-> 依据本机实际运行验证整理。运行环境：ComfyUI + FL-YuE2（YuE2-3B 音乐模型，约 6.9GB）
+> **2026-12-20 现状**：主渲染器 = YuE2-Studio 6.0.0（`yue-server.exe`，HTTP 8090）+ 内置 ACE Music V1 Flash；MiniMax Music3 仅试验。详见 `docs/Studio渲染规范.md`（§零 当前流程总览）。
+>
+> 依据本机实际运行验证整理（早期）。运行环境：ComfyUI + FL-YuE2（YuE2-3B 音乐模型，约 6.9GB）
 > 硬件要求：NVIDIA GPU + BF16，显存 ≥ 24GB（实测 RTX 5090 32GB 运行良好）
 > 生成产物：48kHz 立体声 FLAC；渲染约 2 倍实时耗时
 > 模型许可：CC BY-NC 4.0（非商用）

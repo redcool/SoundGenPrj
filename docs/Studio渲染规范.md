@@ -1,12 +1,33 @@
 # Studio（yue2.cpp）渲染流程与规范（2026-10-20 定稿）
 
-> 定位：**主渲染器（2026-10-23 起 = YuE2-Studio 3.7.0 / yue-server，端口 8090）**。ComfyUI-FL-YuE2 降为备用（需谱面定位/精修时用）。实测速度：单版 **56-172 秒**（ComfyUI 同曲 15-25 分钟）。
+> 定位：**主渲染器（2026-12-16 起 = YuE2-Studio 6.0.0 / yue-server 90bbf9a，端口 8090）**。ComfyUI-FL-YuE2 降为备用（需谱面定位/精修时用）。实测速度：单版 **56-172 秒**（ComfyUI 同曲 15-25 分钟）。
+
+## 零、当前生成流程总览（2026-12-20 核对）
+
+> 本质：本地命令/HTTP 直连引擎，**不经过 MCP**（DSH 会话工具目录里没有 yue2-studio MCP）。
+
+```
+1) 歌词：史料 → <曲>_lyric.txt（正常版）+ make_bz.py → <曲>_v1_bz_lyrics.txt（别字版，英文段标+多音字按读音易字）
+        → audit_lyrics.py（520-700 字/段标唯一/无同文垫段）PASS
+2) YuE2：yue_render.py --lyrics <别字版> --style "<五段式>" --seed N --out-prefix <前缀>
+        → HTTP POST http://127.0.0.1:8090/synth → 轮询 GET /job?id=..&result=1
+        → 引擎返回 mp3(服务端默认 128k)+abc+json → audio_norm.ps1 转 192k/48k（不再留 128k）
+3) ACE ：Studio 6.0 内置 ACE Music V1 Flash（Studio 桌面端开着时：POST http://127.0.0.1:8791/v1/music/jobs）
+        历史独立版 acemusic.exe（CLI：run "<style>" --lyrics-file <别字版> -o out.flac）已于 2026-12-16 删除
+4) 入册：albums/<卷>/歌曲/ **只放 192kbps mp3**；abc/json/flac 等放到 output/history-rock 或 archive；
+        歌词四件套（_lyric/_别字_lyric/_style/_meta）放 albums/<卷>/歌词/
+```
+
+- **YuE2 = yue-server.exe（常驻进程）**：CLI 传 `--model/--vae/--port --keep-loaded` 启动；单首用 HTTP 传 style/lyrics/seed。
+- **ACE = acemusic.exe（旧）/ Studio 6.0 的 ACE Music**：单次调用传 style/lyrics/seed/输出路径；输出 FLAC（44.1/48k）。
+- **MiniMax Music3（试验通道，不常规）**：Studio API 同样 POST /v1/music/jobs，music_source=minimaxmusic-cpp；输出 FLAC。
+- 当前机器常驻：`H:\AI\YuE2-Studio-6.0.0-portable-windows-x64\resources\yue2-cpp\yue-server.exe` 于 8090（`scripts/ensure_yue.ps1` 维护）；Studio 桌面端打开时才有 8791 / 18087。
 
 ## 一、引擎与服务
 
-- 引擎路径：`H:\AI\YuE2-Studio-3.6.0-portable-windows-x64\resources\yue2-cpp\yue-server.exe`
+- 引擎路径：`H:\AI\YuE2-Studio-6.0.0-portable-windows-x64\resources\yue2-cpp\yue-server.exe`（2026-12-16 起；旧版 3.7/3.6 保留在 H:\AI\，不再使用）
 - 模型（GGUF）：`data\models\yue2-cpp\YuE2-3B-Q8_0.gguf`（3.5GB）+ `YuE2-Vae-F32.gguf`（0.5GB）；可选 SheetSage2（转谱）/ MERT（音频特征）
-- 启动（常驻，端口 8091）：
+- 启动（常驻，端口 8090）：
 ```
 yue-server --model data\models\yue2-cpp\YuE2-3B-Q8_0.gguf --vae data\models\yue2-cpp\YuE2-Vae-F32.gguf --port 8090 --keep-loaded
 ```
@@ -32,8 +53,25 @@ python scripts/yue_render.py --lyrics <别字版.txt> --style <style> --seed <N>
 
 # 单独标准化（已有 mp3 / flac）
 powershell -File scripts/audio_norm.ps1 -Path <文件>
-# mp3 → 192k/48k（原 128k 备份为 *_128k.mp3）；flac → *_master32.wav（48k/32bit float）+ *_192k.mp3
+# mp3 → 192k/48k（不保留 128k 备份，直接覆盖为 192k）；flac → *_master32.wav（48k/32bit float）+ *_192k.mp3
 ```
+
+### 工具整合（2026-12-20 新增，推荐主入口）
+
+```bash
+# 一首歌一键：审核 → 引擎健康检查/自启 → 渲染 A/B → 192k → 入册 → 更新专辑状态 → 写 logs/render_log.jsonl
+python scripts/render_song.py --song "《循吏》_汉_约前60_黄霸" --engine yue2 --ab
+python scripts/render_song.py --song "..." --engine ace --ab --duration 260   # Studio 6.0 开着时
+python scripts/render_song.py --song "..." --engine yue2 --ab --dry-run        # 只检查不渲染
+# 可选: --seed N (A=seed, B=seed+1)  --album <卷>  --version v1  --no-deliver  --no-info-update
+
+# 专辑校验（192k / AB 覆盖 / 歌词四件套）
+python scripts/verify_albums.py                # 全量（含码率探测）
+python scripts/verify_albums.py --skip-bitrate --write   # 快速 + 写 docs/专辑校验报告.md
+```
+
+- **集中配置**：`config/engines.json`（引擎路径/端口/模型/API、ffmpeg、python、lyrics/out/albums 目录）。`yue_render.py`、`ensure_yue.ps1` 已改为读它；换版本只改这一处。
+- 原 `yue_render.py`（单次渲染）、`audio_norm.ps1`、`make_bz.py`、`audit_lyrics.py` 仍可单独调用；`render_song.py` 是它们的编排入口。
 
 ## 四、命名规范（铁律）
 
@@ -70,14 +108,14 @@ powershell -File scripts/audio_norm.ps1 -Path <文件>
 
 - **MP3：192 kbps / 48 kHz / 立体声**（320k 多数设备无优势，不必用）。
 - **母带（可选）：48 kHz / 32-bit float WAV**（服务端 FLAC 母带转出；MP3 无位深概念）。
-- 保留原 128k 备份 `*_128k.mp3`（不删不破坏）。
+- **不生成、不保留 128k mp3**（2026-12-17 用户定：192kbps 足够，服务端默认 128k 在标准化时直接覆盖为 192k）。
 
 ## 六、入册流程（每曲）
 
 1. 词稿过 `scripts/audit_lyrics.py`（段标唯一 / 无同文垫段 / 词量 520-700）→ **全绿才准渲染**；
 2. `yue_render.py` 渲染 A/B（或试曲风单抽）；
 3. 探时长（ffprobe）；
-4. 入册：`output/history-rock/` + `albums/<卷>/歌曲/`（mp3 + abc + json）；`歌词/`（_lyric/_style/_meta）；`别字歌词/`（_v*_bz）；
+4. 入册：`output/history-rock/`（全量产物）+ `albums/<卷>/歌曲/`（**只放 192kbps mp3**；abc/json/flac 移入 `archive/album_cleanup_*/`）；`歌词/`（_lyric/_别字_lyric/_style/_meta）；
 5. 登记：专辑信息曲目表状态、每曲文案、SESSION。
 
 ## 七、曲风策略（实测结论）
@@ -95,15 +133,35 @@ powershell -File scripts/audio_norm.ps1 -Path <文件>
 | 启动即退出 exit 1 | 端口被孤儿占用 | 先杀占用进程再启动 |
 | job 一直 404 | 渲染未完成（正常，4-5 秒轮询） | 等 60-180 秒 |
 | 单版 >5 分钟 | 歌词过长/GPU 忙 | 正常范围；长歌词可拆段 |
-| mp3 只有 4MB/4min | 128k 默认 | audio_norm.ps1 转 192k（脚本已自动） |
+| mp3 只有 4MB/4min | 128k 默认 | audio_norm.ps1 转 192k（脚本已自动；不再保留 128k） |
+| 长空闲后渲染报 WinError 10061 / ConnectionReset | yue-server 空闲退出或崩溃 | 先跑 `pwsh scripts/ensure_yue.ps1` 自检/重启 8090，再渲染 |
+| Studio 相关 8791/18087 连不上 | Studio 桌面端没开 | 先打开 YuE2-Studio.exe；脚本用 8090 不受影响 |
 
 ## 九、验收清单
 
 - [ ] 词稿 audit 全绿（段标唯一/无同文垫段/520-700 字）
 - [ ] 命名合规（本名 + 朝代 + 年代 + 版本 + 引擎）
-- [ ] mp3 192k/48k（`*_128k.mp3` 备份在）
+- [ ] mp3 192k/48k（无 128k 文件）
 - [ ] abc 谱面 + json 元数据入册
 - [ ] 专辑信息 / 每曲文案 / SESSION 登记
+## 九点五、双引擎配额（2026-12-14 定 · **2026-12-17 恢复生效：以 ACE + YuE2 为基调**）
+
+> 2026-12-17 用户确认：Music3 不好听，不适合作为常规通道（仅作自己反复重试的试验）；**仍以 ACE（ACE Music V1 Flash）和 YuE2 为基调**。ACE 改用 YuE2-Studio 6.0 内置的 ACE Music（模型 `ace-music-native`，另 `acemusic-cpp` 运行时；旧独立版 `H:\AI\acemusic` 已删，uv/hf 公共缓存移到 `H:\AI\uv-cache` / `H:\AI\hf-cache`）。每批仍按 2 首 YuE2 + 2 首 ACE，每首曲目两种引擎各 AB。
+
+
+每批 4 首曲目：**2 首用 YuE2（Studio 6.0）渲染，2 首用 ACE Music V1 Flash 渲染**；每首曲目两种引擎各 AB。ACE 现走 Studio 6.0 内置 ACE Music（模型 `data/native-music-runtimes/models/recipes/ace-music-native`，运行时 `recipe-acemusic-cpp-*`）；旧独立版 acemusic.exe 已删除。
+
+| 引擎 | 命令 | 特点 | 适用 |
+|---|---|---|---|
+| YuE2 | `yue_render.py --lyrics ..._v1_bz_lyrics.txt` | 人声干净、混音饱满、style 直接生效 | 大多数曲目、金属/电气 |
+| ACE | Studio 6.0 API `POST /v1/music/jobs`（engine=acemusic-cpp / hotstep / audio.cpp）；旧 `ace_render.py --lyric ..._v1_bz_lyrics.txt`（独立版，已删） | 咬字更好、速度快（约 2 分钟） | 叙事密集、咬字敏感、偏流行/摇滚 |
+
+**ACE 使用要点**（实测）：
+1. 词稿用**别字版**（`_v1_bz_lyrics.txt`，英文段标+常见字；去掉 `[Intro]` 旁白块）——旁白会诱发 planner 加 spoken word；
+2. 描述后面由脚本自动追加「clean studio / one lead vocal / no ad-libs」约束；
+3. 它的 planner 仍可能加 `woo!/yeah!`，属已知限制（见 `docs/ACE-Music使用与存储.md`）；
+4. 产物统一转 192k/48k + loudnorm −15 LUFS，命名 `_v1a_ace`。
+
 ## 十、Style 五段式模板（2026-10-23 用户提供范例后定稿）
 
 ### 为什么这样写（YuE2 的特点）
